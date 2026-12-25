@@ -10,7 +10,7 @@ EnvironmentFile=/opt/issue-agent/config.env
 EnvironmentFile=/etc/issue-agent.env
 StateDirectory=issue-agent
 Environment=STATE_DIR=/var/lib/issue-agent
-ExecStart=/usr/bin/python3 -u /opt/issue-agent/agent.py
+ExecStart=/usr/bin/python3 -u /opt/issue-agent/main.py
 Restart=always
 RestartSec=15
 

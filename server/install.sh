@@ -45,13 +45,23 @@ mv "$CONF.new" "$CONF"
 
 docker build -t issue-agent-worker worker
 id issue-agent >/dev/null 2>&1 || useradd --system --user-group --groups docker --shell /usr/bin/nologin issue-agent
-install -D -m 644 agent.py /opt/issue-agent/agent.py
+install -d -m 755 /opt/issue-agent
+rm -f /opt/issue-agent/*.py  # a file renamed in the repo must not linger
+install -m 644 dobby/*.py /opt/issue-agent/
 install -m 644 config.env /opt/issue-agent/config.env
 install -m 644 issue-agent.service /etc/systemd/system/issue-agent.service
+# Remember this version and the one before it, for update.sh --back
+version=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+if [ "$(cat /opt/issue-agent/VERSION 2>/dev/null)" != "$version" ]; then
+  [ ! -e /opt/issue-agent/VERSION ] || mv /opt/issue-agent/VERSION /opt/issue-agent/PREVIOUS
+  echo "$version" > /opt/issue-agent/VERSION
+fi
+
 systemctl daemon-reload
 systemctl enable issue-agent
 systemctl restart issue-agent
 sleep 5
 journalctl -u issue-agent -n 10 --no-pager -o cat
 echo
+systemctl is-active --quiet issue-agent || stop "Dobby did not start. Go back to the last version: bash server/update.sh --back"
 echo "Installed. It runs in the background and starts again with the computer."

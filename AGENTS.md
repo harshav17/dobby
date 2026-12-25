@@ -13,3 +13,5 @@ If a requested skill is not present under `./.agents/skills`, say it is unavaila
 ## Server agent
 
 `server/` runs on the home server with access to its owner's GitHub login. This repo is public, so never commit tokens, keys or anything from `/etc/issue-agent.env`. Keep these limits: draft pull requests only, only issues and comments by the allowed users, and no GitHub login inside the worker container.
+
+Tests: `python3 -m unittest discover server/tests`

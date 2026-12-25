@@ -15,18 +15,27 @@ sudo bash ~/Work/dobby/server/install.sh --gh
 
 ## Change it
 
-Settings are in [`config.env`](config.env). Change them, or any code here, through a pull request. A merge does not touch the running Dobby. To put it live, run this on the server:
+Settings are in [`config.env`](config.env). Change them, or any code here, through a pull request. A merge does not touch the running Dobby. To put the merged version live, run this on the server:
 
 ```bash
-cd ~/Work/dobby && git pull && sudo bash server/install.sh
+bash ~/Work/dobby/server/update.sh
 ```
 
-If this repo is tagged `dobby`, Dobby can propose changes to himself, but they go live only after you merge them and run that.
+If it breaks him, go back to the version that ran before:
+
+```bash
+bash ~/Work/dobby/server/update.sh --back
+```
+
+That stays in place until you update again. The login is kept either way, and an issue he was working on goes back in the queue.
+
+**Dobby can work on this repo too**, by the same rules as any other: you label an issue, he opens a draft pull request, and you merge. `update.sh` only installs what is on `main`, so his unmerged changes never reach the running Dobby. Read his changes to `server/` closely, because the installer runs as administrator.
 
 | On the server | What it is |
 |---|---|
 | `/opt/issue-agent/config.env` | The live settings, readable by anyone on the server |
-| `/opt/issue-agent/agent.py` | The live code |
+| `/opt/issue-agent/*.py` | The live code |
+| `/opt/issue-agent/VERSION` | The commit that is running; `PREVIOUS` is the one before |
 | `/etc/issue-agent.env` | The GitHub login, the model's API key and whose issues he takes; administrator only, never in this repo |
 
 ## Use it
@@ -46,8 +55,24 @@ To ask for changes, comment on the issue or its pull request, then put the `dobb
 ## How it fits together
 
 - **Model server:** Muse Glimmer 1.5 on llama.cpp, in Docker.
-- **`agent.py`:** the background service. It holds the GitHub token and works on one issue at a time.
+- **The service** (`dobby/`): holds the GitHub token and works on one job at a time.
 - **Worker:** a throwaway container where Pi writes the code. It gets a copy of the repo but no GitHub token, and hands back a patch.
+
+The service has three parts:
+
+| File | Job |
+|---|---|
+| `dobby/github.py` | Where work comes from and where results go: issues in, draft pull requests out |
+| `dobby/runner.py` | Runs one job with the model in the container: a checkout and a prompt in, a summary and a patch out |
+| `dobby/main.py` | The loop that takes the next job from a source and hands it to the runner |
+
+### Where new things plug in
+
+Today Dobby only turns GitHub issues into pull requests. The plan is a personal agent that also chats, remembers, runs on a schedule and uses other apps. None of that is built yet.
+
+- **New kinds of work**, such as coding jobs sent from a chat or a schedule: add a source next to `github.py` and list it in `main()`. `main.py` says what a source and a job must provide. The loop and the runner stay as they are.
+- **Chat, memory and connected apps:** [Hermes Agent](https://github.com/NousResearch/hermes-agent) is the likely base. It would run beside this service in its own container, use the same model server, and hand over coding work by opening an issue labelled `dobby`. This service would keep the GitHub login that pushes code.
+- **One graphics card:** the model server takes two conversations at once, so one coding job and one chat fit together.
 
 ## What to know about safety
 
