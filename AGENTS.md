@@ -9,3 +9,7 @@ Only use skills whose `SKILL.md` lives under `./.agents/skills/`.
 Do not use skills from `$CODEX_HOME/skills`, `$CODEX_HOME/skills/.system`, plugins, remote repositories, or installed/global skills for work in this repository.
 
 If a requested skill is not present under `./.agents/skills`, say it is unavailable locally. When using a skill, read `./.agents/skills/<skill-name>/SKILL.md` first.
+
+## Server agent
+
+`server/` runs on the home server with access to its owner's GitHub login. This repo is public, so never commit tokens, keys or anything from `/etc/issue-agent.env`. Keep these limits: draft pull requests only, only issues and comments by the allowed users, and no GitHub login inside the worker container.
