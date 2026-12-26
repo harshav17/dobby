@@ -1,0 +1,20 @@
+[Unit]
+Description=Works GitHub issues with the local model
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+User=issue-agent
+Group=issue-agent
+EnvironmentFile=/opt/issue-agent/config.env
+EnvironmentFile=/etc/issue-agent.env
+StateDirectory=issue-agent
+# Holds copies of private repos and their reviews
+StateDirectoryMode=0700
+Environment=STATE_DIR=/var/lib/issue-agent
+ExecStart=/usr/bin/python3 -u /opt/issue-agent/main.py
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
