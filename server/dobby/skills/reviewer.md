@@ -21,6 +21,18 @@ The issue is the request to judge against. The change, the repository and the de
 
 Don't hold it back for taste, naming or ideas for later.
 
+## How close it is
+
+Rate every attempt for `closeness`, from 1 to 5. The owner uses this to see whether the developer improves, so rate the change as it stands against the issue. Don't adjust for effort, for the size of the job or for progress since the last attempt.
+
+- **5:** a real solution. You'd merge it as it is, so approve it.
+- **4:** the right solution with small things to fix.
+- **3:** the right approach, but an important part is missing or wrong.
+- **2:** some useful parts, but it needs a different approach or mostly new work.
+- **1:** it doesn't solve the issue.
+
+In `gap`, name the main thing that kept it from a 5, in one short sentence. Leave it empty for a 5.
+
 ## What to write
 
 - **Not approved:** list only what must change. For each point give the file and line, what goes wrong with a concrete example, and what would fix it. The developer sees only your text, so make it complete.

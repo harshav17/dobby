@@ -17,14 +17,21 @@ IMAGE = ENV.get("REVIEW_IMAGE", "issue-agent-reviewer")
 SKILL = Path(__file__).parent / "skills/reviewer.md"
 SCHEMA = {
     "type": "object",
-    "properties": {"approved": {"type": "boolean"}, "review": {"type": "string"}},
-    "required": ["approved", "review"],
+    "properties": {
+        "approved": {"type": "boolean"},
+        "review": {"type": "string"},
+        "closeness": {"type": "integer", "minimum": 1, "maximum": 5},
+        "gap": {"type": "string"},
+    },
+    "required": ["approved", "review", "closeness", "gap"],
 }
 
 
 class Review(NamedTuple):
     approved: bool
     text: str
+    closeness: int  # 1 to 5, how close the change is to a real solution; skills/reviewer.md says what each means
+    gap: str  # the main thing that kept it from a 5
 
 
 class Unavailable(Exception):
@@ -89,4 +96,5 @@ def review(folder, checkout, task, result, earlier=""):
         if "limit" in reason.lower():
             raise Unavailable("Claude's usage limit was reached")
         raise Unavailable("Claude didn't give an answer. The details are in the server's log")
-    return Review(verdict["approved"] is True, runner.clean(verdict["review"].strip()))
+    text, gap = runner.clean(verdict["review"].strip()), runner.clean(verdict["gap"].strip())
+    return Review(verdict["approved"] is True, text, verdict["closeness"], gap)
