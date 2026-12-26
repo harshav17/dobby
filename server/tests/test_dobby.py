@@ -69,11 +69,13 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 os.environ.update(
     GITHUB_API=f"http://127.0.0.1:{server.server_port}", GITHUB_GIT=f"file://{ROOT}/git", STATE_DIR=f"{ROOT}/state",
-    GITHUB_TOKEN="secret", ALLOWED_USERS="Me", MODEL_API_KEY="key", AGENT_NAME="dobby",
+    GITHUB_TOKEN="github-secret", ALLOWED_USERS="Me", MODEL_API_KEY="key", AGENT_NAME="dobby",
 )  # fmt: skip
 sys.path.insert(0, str(Path(__file__).parents[1] / "dobby"))
 import github  # noqa: E402
+import loop  # noqa: E402
 import main  # noqa: E402
+import reviewer  # noqa: E402
 import runner  # noqa: E402
 
 
@@ -99,22 +101,32 @@ class DobbyTest(unittest.TestCase):
     def setUp(self):
         for store in (issues, comments, pulls, touched):
             store.clear()
-        self.prompts, self.change, self.error = [], "a + b\n", None
+        self.prompts, self.change, self.error, self.fail_from = [], "a + b\n", None, 1
         runner.model_up = lambda: True
         runner.run = self.fake_run
+        reviewer.review = self.fake_review
+        self.checks, self.reviews, self.reviewed = [], [], []
         runner.stop = lambda: None
         self.sources = [github.GitHubIssues()]
 
-    def fake_run(self, folder, checkout, prompt):
+    def fake_review(self, folder, checkout, task, result, earlier):
+        self.reviewed.append((task, earlier))
+        answer = self.reviews.pop(0) if self.reviews else reviewer.Review(True, "Looks right.")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def fake_run(self, folder, checkout, prompt, attempt, deadline):
         self.prompts.append(prompt)
-        if self.error:
+        if self.error and attempt >= self.fail_from:
             raise self.error
-        patch = folder / "change.patch"
+        patch = folder / f"change-{attempt}.patch"
         if self.change:
             (checkout / "calc.py").write_text(self.change)
         patch.write_text(git("diff", cwd=checkout))
         git("checkout", "-q", ".", cwd=checkout)
-        return runner.Result("Summary.", patch)
+        passed = self.checks.pop(0) if self.checks else True
+        return runner.Result("Summary.", patch, runner.Checks(passed, "make test", "some output"))
 
     def issue(self, number, user="me", label="dobby"):
         issues[number] = {"number": number, "title": f"Fix {number}", "body": "It subtracts.", "user": {"login": user},
@@ -144,6 +156,56 @@ class DobbyTest(unittest.TestCase):
         self.assertIn("Add a space", self.prompts[1])
         self.assertNotIn("Do evil", self.prompts[1])
 
+    def test_review_comments_go_back_to_the_developer_until_approved(self):
+        self.issue(8)
+        self.reviews = [reviewer.Review(False, "Handle zero.")]
+        main.tick(self.sources)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertNotIn("sent back", self.prompts[0])
+        self.assertIn("Handle zero.", self.prompts[1])
+        self.assertEqual([earlier for _, earlier in self.reviewed], ["", "Handle zero."])
+        self.assertIn("Approved by Claude after 2 attempts", pulls[0]["body"])
+        saved = [json.loads(line) for line in loop.SAVED.read_text().splitlines() if "calc#8" in line]
+        self.assertEqual([(r["approved"], r["review"]) for r in saved], [(False, "Handle zero."), (True, "Looks right.")])
+
+    def test_failed_checks_go_back_even_if_the_review_approves(self):
+        self.issue(9)
+        self.checks = [False, True]
+        main.tick(self.sources)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertIn("some output", self.prompts[1])
+
+    def test_pull_request_opens_and_says_so_when_never_approved(self):
+        self.issue(10)
+        self.reviews = [reviewer.Review(False, f"Problem {n}.") for n in (1, 2, 3)]
+        main.tick(self.sources)
+        self.assertEqual(len(self.prompts), 3)
+        self.assertTrue(pulls[0]["draft"])
+        self.assertIn("Still not approved after 3 attempts", pulls[0]["body"])
+        self.assertIn("Problem 3.", pulls[0]["body"])
+
+    def test_pull_request_opens_without_a_review_when_claude_is_unavailable(self):
+        self.issue(11)
+        self.reviews = [reviewer.Unavailable("Claude isn't signed in on the server")]
+        main.tick(self.sources)
+        self.assertEqual(len(self.prompts), 1)
+        self.assertIn("**Not reviewed.** Claude isn't signed in", pulls[0]["body"])
+
+    def test_earlier_attempt_is_kept_when_a_later_one_breaks(self):
+        self.issue(12)
+        self.reviews = [reviewer.Review(False, "Handle zero.")]
+        self.error, self.fail_from = runner.Failed("Out of time."), 2
+        main.tick(self.sources)
+        self.assertEqual(self.show("dobby/issue-12"), "a + b\n")
+        self.assertIn("Still not approved after 1 attempt.", pulls[0]["body"])
+        self.assertIn("didn't finish", pulls[0]["body"])
+
+    def test_container_output_cannot_leak_secrets(self):
+        (ROOT / "real").write_text("token github-secret")
+        (ROOT / "link").symlink_to(ROOT / "real")
+        self.assertEqual(runner.read(ROOT / "real"), "token [removed]")
+        self.assertEqual(runner.read(ROOT / "link"), "")
+
     def test_no_change_is_answered_on_the_issue(self):
         self.issue(2)
         self.change = None
@@ -151,6 +213,7 @@ class DobbyTest(unittest.TestCase):
         self.assertEqual(pulls, [])
         self.assertIn("Summary.", comments[2][0]["body"])
         self.assertEqual(self.labels(2), ["bug", "dobby-done"])
+        self.assertEqual(self.reviewed, [])
 
     def test_strangers_issue_is_declined(self):
         self.issue(3, user="stranger")

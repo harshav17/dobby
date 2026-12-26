@@ -9,10 +9,14 @@ git config --global user.name agent
 git config --global user.email agent@localhost
 git config --global advice.detachedHead false
 
-git clone -q /job/in/repo.bundle /work/repo
+# A later attempt finds the earlier one's work here and carries on
+if [ ! -d /work/repo ]; then
+  git clone -q /job/in/repo.bundle /work/repo
+  cd /work/repo
+  git checkout -q -B work "$BASE_SHA"
+  git remote remove origin
+fi
 cd /work/repo
-git checkout -q -B work "$BASE_SHA"
-git remote remove origin
 
 status=0
 pi --print --no-session --no-approve --provider home --model "$MODEL" --thinking "$THINKING" \
@@ -20,4 +24,12 @@ pi --print --no-session --no-approve --provider home --model "$MODEL" --thinking
 
 git add -A
 git diff --cached --binary "$BASE_SHA" >/job/out/change.patch
-exit "$status"
+[ "$status" = 0 ] || exit "$status"
+
+# Run the checks the model named, so their result is measured and not just reported
+if [ -s /job/out/change.patch ] && [ -s /job/out/checks.sh ]; then
+  status=0
+  timeout -k 10 900 bash -e -o pipefail /job/out/checks.sh </dev/null >/job/out/checks.log 2>&1 || status=$?
+  [ "$status" != 124 ] || echo "Stopped after 15 minutes." >>/job/out/checks.log
+  echo "$status" >/job/out/checks.status
+fi

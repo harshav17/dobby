@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+import loop
 import runner
 from github import GitHubIssues
 from log import log
@@ -25,8 +26,8 @@ def work(job):
         runner.stop()
         shutil.rmtree(FOLDER, ignore_errors=True)
         FOLDER.mkdir(parents=True)
-        checkout, prompt = job.prepare(FOLDER)
-        job.deliver(runner.run(FOLDER, checkout, prompt))
+        checkout, task = job.prepare(FOLDER)
+        job.deliver(loop.run(str(job), FOLDER, checkout, task))
     except Exception as e:  # report it and move on to the next job
         log(f"{job}: {type(e).__name__}: {e}")
         known = isinstance(e, runner.Failed)

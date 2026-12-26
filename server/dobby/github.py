@@ -115,30 +115,15 @@ def notes(repo, number, pull):
     return out
 
 
-def write_prompt(issue, said, pull):
-    parts = [
-        "You are working alone on the repository in the current directory. Nobody can answer questions while you work.",
-        f"# Issue #{issue['number']}: {issue['title']}",
-        issue.get("body") or "(no description)",
-    ]
+def write_task(issue, said, pull):
+    parts = [f"# Issue #{issue['number']}: {issue['title']}", issue.get("body") or "(no description)"]
     if said:
         parts.append("# Follow-up comments, oldest first\n\n" + "\n\n".join(said))
     if pull:
         parts.append(
-            "Your earlier work on this issue is already in the repository. Address the newest comments, and keep "
-            "the parts nobody objected to."
+            "Earlier work on this issue is already in the repository. This round is about the newest comments, and "
+            "should keep the parts nobody objected to."
         )
-    parts.append(
-        "# How to work\n\n"
-        "- Read the project's own instructions first (README, AGENTS.md, CONTRIBUTING).\n"
-        "- Make the smallest change that fully resolves the issue, in the style of the surrounding code.\n"
-        "- Find and run the project's tests and linters. Never weaken or delete a test to make it pass.\n"
-        "- Leave your changes in the working tree. Do not push, and remove any scratch files.\n"
-        "- If the issue only asks a question, answer it and change nothing.\n"
-        "- If the issue is too unclear to act on, change nothing and say exactly what you need to know.\n"
-        "- Finish with a short summary: what you changed, which checks you ran and their real results, "
-        "and anything left undone."
-    )
     return "\n\n".join(parts)
 
 
@@ -156,7 +141,7 @@ class IssueJob:
         set_label(self.repo, self.number, WORKING)
 
     def prepare(self, folder):
-        """Clone the repo into folder and return the checkout and the prompt."""
+        """Clone the repo into folder and return the checkout and the task."""
         repo, number, owner = self.repo, self.number, self.repo.split("/")[0]
         self.default = gh("GET", f"/repos/{repo}")["default_branch"]
         self.clone = clone = folder / "clone"
@@ -174,7 +159,7 @@ class IssueJob:
             self.branch = f"{NAME}/issue-{number}-{k}"
         start = self.branch if self.pull else self.default
         git("checkout", "-q", "-B", self.branch, f"origin/{start}", cwd=clone)
-        return clone, write_prompt(self.issue, notes(repo, number, self.pull), self.pull)
+        return clone, write_task(self.issue, notes(repo, number, self.pull), self.pull)
 
     def deliver(self, result):
         repo, number, title = self.repo, self.number, self.issue["title"]
@@ -198,12 +183,13 @@ class IssueJob:
             )
 
         if self.pull:
-            comment(repo, self.pull["number"], f"Updated.\n\n{result.summary}")
+            comment(repo, self.pull["number"], f"Updated.\n\n{result.summary}\n\n## Review\n\n{result.verdict}")
         else:
             self.pull = gh("POST", f"/repos/{repo}/pulls", {
                 "title": title, "head": self.branch, "base": self.default, "draft": True,
-                "body": f"Closes #{number}\n\n{result.summary[:MAX_TEXT]}\n\n"
-                        f"_Written by {DISPLAY}, the local model on the home server. Nobody has reviewed it yet._"
+                "body": f"Closes #{number}\n\n{result.summary[:MAX_TEXT // 2]}\n\n"
+                        f"## Review\n\n{result.verdict[:MAX_TEXT // 2]}\n\n"
+                        f"_Written by {DISPLAY}, the local model on the home server. No person has reviewed it yet._"
                         f"\n\n{MARK}",
             })  # fmt: skip
             comment(repo, number, f"Draft pull request: #{self.pull['number']}")
