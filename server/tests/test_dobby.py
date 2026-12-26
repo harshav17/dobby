@@ -75,6 +75,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "dobby"))
 import github  # noqa: E402
 import loop  # noqa: E402
 import main  # noqa: E402
+import progress  # noqa: E402
 import reviewer  # noqa: E402
 import runner  # noqa: E402
 
@@ -111,7 +112,7 @@ class DobbyTest(unittest.TestCase):
 
     def fake_review(self, folder, checkout, task, result, earlier):
         self.reviewed.append((task, earlier))
-        answer = self.reviews.pop(0) if self.reviews else reviewer.Review(True, "Looks right.")
+        answer = self.reviews.pop(0) if self.reviews else reviewer.Review(True, "Looks right.", 5, "")
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -158,15 +159,33 @@ class DobbyTest(unittest.TestCase):
 
     def test_review_comments_go_back_to_the_developer_until_approved(self):
         self.issue(8)
-        self.reviews = [reviewer.Review(False, "Handle zero.")]
+        self.reviews = [reviewer.Review(False, "Handle zero.", 3, "Zero")]
         main.tick(self.sources)
         self.assertEqual(len(self.prompts), 2)
         self.assertNotIn("sent back", self.prompts[0])
         self.assertIn("Handle zero.", self.prompts[1])
         self.assertEqual([earlier for _, earlier in self.reviewed], ["", "Handle zero."])
         self.assertIn("Approved by Claude after 2 attempts", pulls[0]["body"])
-        saved = [json.loads(line) for line in loop.SAVED.read_text().splitlines() if "calc#8" in line]
+        saved = [json.loads(line) for line in loop.REVIEWS.read_text().splitlines() if "calc#8" in line]
         self.assertEqual([(r["approved"], r["review"]) for r in saved], [(False, "Handle zero."), (True, "Looks right.")])
+
+    def test_closeness_and_rounds_are_tracked(self):
+        loop.RESULTS.unlink(missing_ok=True)
+        self.issue(13)
+        self.reviews = [reviewer.Review(False, "Handle zero.", 3, "Zero")]
+        main.tick(self.sources)
+        self.assertIn("Closeness to a real solution: 3/5, then 5/5.", pulls[0]["body"])
+        self.issue(14)
+        self.reviews = [reviewer.Review(False, "No.", 2, "Gap") for _ in range(3)]
+        main.tick(self.sources)
+        self.issue(15)
+        self.reviews = [reviewer.Unavailable("Claude's usage limit was reached")]
+        main.tick(self.sources)  # never rated, so it must not count
+        results = [json.loads(line) for line in loop.RESULTS.read_text().splitlines()]
+        self.assertEqual([(r["job"], r["approved"], r["rounds"], r["closeness"]) for r in results],
+                         [("me/calc#13", True, 2, [3, 5]), ("me/calc#14", False, 3, [2, 2, 2])])  # fmt: skip
+        month = progress.report(results).splitlines()[1].split()
+        self.assertEqual(month[1:], ["2", "2.5/5", "3.5/5", "1", "of", "2", "2.0"])
 
     def test_failed_checks_go_back_even_if_the_review_approves(self):
         self.issue(9)
@@ -177,7 +196,7 @@ class DobbyTest(unittest.TestCase):
 
     def test_pull_request_opens_and_says_so_when_never_approved(self):
         self.issue(10)
-        self.reviews = [reviewer.Review(False, f"Problem {n}.") for n in (1, 2, 3)]
+        self.reviews = [reviewer.Review(False, f"Problem {n}.", 2, "Gap") for n in (1, 2, 3)]
         main.tick(self.sources)
         self.assertEqual(len(self.prompts), 3)
         self.assertTrue(pulls[0]["draft"])
@@ -193,7 +212,7 @@ class DobbyTest(unittest.TestCase):
 
     def test_earlier_attempt_is_kept_when_a_later_one_breaks(self):
         self.issue(12)
-        self.reviews = [reviewer.Review(False, "Handle zero.")]
+        self.reviews = [reviewer.Review(False, "Handle zero.", 3, "Zero")]
         self.error, self.fail_from = runner.Failed("Out of time."), 2
         main.tick(self.sources)
         self.assertEqual(self.show("dobby/issue-12"), "a + b\n")
