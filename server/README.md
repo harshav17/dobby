@@ -45,6 +45,7 @@ That stays in place until you update again. The login is kept either way, and an
 | `/opt/issue-agent/*.py` | The live code |
 | `/opt/issue-agent/skills/*.md` | The live instructions for the developer and the reviewer |
 | `/var/lib/issue-agent/reviews.jsonl` | Every review so far; administrator only, because it quotes private repos |
+| `/var/lib/issue-agent/results.jsonl` | One line per job: the ratings, the review rounds and whether it was approved |
 | `/opt/issue-agent/VERSION` | The commit that is running; `PREVIOUS` is the one before |
 | `/etc/issue-agent.env` | The GitHub and Claude logins, the model's API key and whose issues he takes; administrator only, never in this repo |
 
@@ -71,6 +72,14 @@ To ask for changes, comment on the issue or its pull request, then put the `dobb
 
 The draft pull request opens either way. Its Review section says whether Claude approved, what it said, and whether the checks passed. If Claude is signed out or at its usage limit, it says the change wasn't reviewed.
 
+**Is the model getting better?** Claude also rates every attempt from 1 (doesn't solve the issue) to 5 (a real solution), and Dobby counts the review rounds. The pull request shows both, such as "3/5, then 5/5". For the trend by month:
+
+```bash
+sudo python3 /opt/issue-agent/progress.py
+```
+
+A better first try means the model or its instructions improved. Compare months with care while there are only a few jobs.
+
 The number of attempts, the review model and the time limits are in `config.env`. To see what the reviews say: `sudo tail -n 1 /var/lib/issue-agent/reviews.jsonl | jq .` The two skill files are how Dobby gets better: when the same complaint keeps coming back, change them in a pull request.
 
 ## How it fits together
@@ -88,6 +97,7 @@ The service has these parts:
 | `dobby/loop.py` | The developer and reviewer loop, and the saved reviews |
 | `dobby/runner.py` | One attempt by the local model: a checkout and a prompt in, a summary, a patch and check results out |
 | `dobby/reviewer.py` | One review by Claude: the patch in, approved or comments out |
+| `dobby/progress.py` | The report on how close the model gets and how many rounds it needs |
 | `dobby/main.py` | Takes the next job from a source and hands it to the loop |
 
 ### Where new things plug in
