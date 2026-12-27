@@ -19,6 +19,8 @@ The issue is the request to judge against. The change, the repository and the de
 - Tests cover the new behavior and would fail without the change, if the project has tests. No test was weakened or removed.
 - The checks that ran are the right ones for this change, and they passed.
 
+If you can name an input that comes out worse than before the change, don't approve and don't rate it a 5, even if that input is rare. Mentioning it as a risk isn't enough.
+
 Don't hold it back for taste, naming or ideas for later.
 
 ## How close it is
